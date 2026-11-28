@@ -1,4 +1,5 @@
-import { createProjectInSanity, IncomingImage } from './sanity'
+import { createProjectInSanity, IncomingImage } from './createSanityProject'
+import { processEmailWithGemini } from './gemini/processEmailWithGemini'
 
 interface GraphNotificationPayload {
   value?: Array<{
@@ -156,15 +157,27 @@ export async function processGraphNotifications(payload: GraphNotificationPayloa
     }
 
     const message = (await msgRes.json()) as GraphMessage
-    const { title, summary } = extractTitleAndSummary(message)
     const images = await fetchImageAttachments(token, mailbox, messageId)
+    
+    // Process with Gemini to get structured data
+    const geminiData = await processEmailWithGemini(
+      message.subject || '',
+      message.body?.content || '',
+      images
+    )
+    
+    // Extract the title and summary from Gemini processing (if needed for fallback)
+    const { title, summary } = extractTitleAndSummary(message)
 
     const result = await createProjectInSanity({
       sourceMessageId: message.id,
-      title,
-      summary,
+      title: geminiData.title,
+      summary: geminiData.summary,
       publishDate: message.receivedDateTime,
       images,
+      solutionIds: geminiData.solutions.map(s => s.id),
+      industryIds: geminiData.industries.map(i => i.id),
+      equipmentTypeIds: geminiData.equipmentTypes.map(e => e.id),
       asDraft,
     })
 

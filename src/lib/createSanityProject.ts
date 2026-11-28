@@ -2,7 +2,7 @@ import { createClient } from '@sanity/client'
 
 export const sanityClient = createClient({
   projectId: process.env.SANITY_PROJECT_ID!,
-  dataset: process.env.SANITY_DATASET || 'production',
+  dataset: process.env.SANITY_DATASET,
   apiVersion: '2026-03-01',
   token: process.env.SANITY_API_TOKEN!,
   useCdn: false,
@@ -20,7 +20,7 @@ export interface CreateProjectInput {
   title: string
   summary: string
   publishDate?: string
-  images: IncomingImage[] // Up to 3 images
+  images: IncomingImage[]
   solutionIds?: string[]
   industryIds?: string[]
   equipmentTypeIds?: string[]
@@ -100,7 +100,9 @@ export async function createProjectInSanity(input: CreateProjectInput) {
     })
   )
 
-  const [heroAsset, ...galleryAssets] = uploadedAssets
+  // const [heroAsset, ...galleryAssets] = uploadedAssets
+  const heroAsset = uploadedAssets[0]
+  const galleryAssets = uploadedAssets
   const resolvedSolutionIds = await resolveChildSolutionIds(input.solutionIds)
 
   const baseId = `project-${input.sourceMessageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(-32) || Date.now()}`
@@ -118,18 +120,24 @@ export async function createProjectInSanity(input: CreateProjectInput) {
     publishDate: input.publishDate || new Date().toISOString(),
     heroImage: {
       _type: 'imageWithAlt',
-      asset: {
-        _type: 'reference',
-        _ref: heroAsset.assetId,
+      image: {
+        _type: 'image',
+        asset: {
+          _type: 'reference',
+          _ref: heroAsset.assetId,
+        },
       },
       alt: heroAsset.alt,
     },
     gallery: galleryAssets.map((item, index) => ({
       _key: makeKey('gal', index),
       _type: 'imageWithAlt',
-      asset: {
-        _type: 'reference',
-        _ref: item.assetId,
+      image: {
+        _type: 'image',
+        asset: {
+          _type: "reference",
+          _ref: item.assetId,
+        },
       },
       alt: item.alt,
     })),
