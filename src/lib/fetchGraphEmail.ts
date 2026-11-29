@@ -1,36 +1,7 @@
-import { createProjectInSanity, IncomingImage } from './createSanityProject'
+import { createProjectInSanity } from './createSanityProject'
+import { IncomingImage } from './types/graphTypes'
 import { processEmailWithGemini } from './gemini/processEmailWithGemini'
-
-interface GraphNotificationPayload {
-  value?: Array<{
-    subscriptionId?: string
-    clientState?: string
-    changeType?: string
-    resource?: string
-    resourceData?: {
-      id?: string
-    }
-  }>
-}
-
-interface GraphMessage {
-  id: string
-  subject?: string
-  receivedDateTime?: string
-  body?: {
-    contentType?: 'text' | 'html'
-    content?: string
-  }
-}
-
-interface GraphAttachment {
-  '@odata.type'?: string
-  id: string
-  name?: string
-  contentType?: string
-  contentBytes?: string
-  isInline?: boolean
-}
+import { GraphNotificationPayload, GraphMessage, GraphAttachment } from './types/graphTypes'
 
 async function getGraphAccessToken(): Promise<string> {
   const tenantId = process.env.MS_TENANT_ID!
@@ -67,17 +38,6 @@ function stripHtml(html: string): string {
     .trim()
 }
 
-function extractTitleAndSummary(message: GraphMessage) {
-  const rawBody = message.body?.content || ''
-  const plainText =
-    message.body?.contentType === 'html' ? stripHtml(rawBody) : rawBody.replace(/\s+/g, ' ').trim()
-
-  const title = (message.subject || '').trim() || plainText.slice(0, 80) || 'New Project'
-  const summary = plainText.slice(0, 1000)
-
-  return { title, summary }
-}
-
 async function fetchImageAttachments(
   token: string,
   mailbox: string,
@@ -99,7 +59,7 @@ async function fetchImageAttachments(
   const images: IncomingImage[] = []
 
   for (const att of attachments) {
-    if (images.length >= 3) break
+    if (images.length > 5) break
     const isFileAttachment = att['@odata.type'] === '#microsoft.graph.fileAttachment'
     const mime = (att.contentType || '').toLowerCase()
 
@@ -125,7 +85,6 @@ async function fetchImageAttachments(
 }
 
 export async function processGraphNotifications(payload: GraphNotificationPayload) {
-  const expectedSecret = process.env.GRAPH_WEBHOOK_SECRET
   const mailbox = process.env.MS_TARGET_MAILBOX!
   const asDraft = process.env.DRAFT_BY_DEFAULT !== 'false'
 
@@ -136,10 +95,9 @@ export async function processGraphNotifications(payload: GraphNotificationPayloa
   const results = []
 
   for (const item of notifications) {
-    if (expectedSecret && item.clientState !== expectedSecret) {
-      throw new Error('Invalid clientState on Graph notification')
-    }
-
+    // Note: Webhook validation logic has been removed from this file
+    // as it's now handled in the webhook management module
+    
     const messageId =
       item.resourceData?.id || item.resource?.split('/').filter(Boolean).pop()
 
@@ -165,19 +123,17 @@ export async function processGraphNotifications(payload: GraphNotificationPayloa
       message.body?.content || '',
       images
     )
-    
-    // Extract the title and summary from Gemini processing (if needed for fallback)
-    const { title, summary } = extractTitleAndSummary(message)
-
+   
     const result = await createProjectInSanity({
       sourceMessageId: message.id,
       title: geminiData.title,
       summary: geminiData.summary,
       publishDate: message.receivedDateTime,
       images,
-      solutionIds: geminiData.solutions.map(s => s.id),
-      industryIds: geminiData.industries.map(i => i.id),
-      equipmentTypeIds: geminiData.equipmentTypes.map(e => e.id),
+      heroImageIndex: geminiData.heroImageIndex,
+      imageAltText: geminiData.imageAltText,
+      relatedSolution: geminiData.relatedSolution.map(s => s.id),
+      relatedMachineBrand: geminiData.relatedMachineBrand.map(e => e.id),
       asDraft,
     })
 

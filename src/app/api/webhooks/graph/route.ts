@@ -1,7 +1,7 @@
 // stc/app/api/webhooks/graph api
 
 import { NextRequest, NextResponse } from 'next/server'
-import { processGraphNotifications } from '@/lib/graph-agent'
+import { processGraphNotifications } from '@/lib/fetchGraphEmail'
 
 export const maxDuration = 60
 

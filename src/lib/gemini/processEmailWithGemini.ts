@@ -1,8 +1,9 @@
 import { genAI, DEFAULT_MODEL } from './config'
 import { sanityClient } from '../createSanityProject'
-import { CreateProjectInput } from '../createSanityProject'
+import { CreateProjectInput } from '../types/sanityTypes'
 import { SchemaType, ObjectSchema, ArraySchema, StringSchema } from '@google/generative-ai'
-import { GeminiProjectData } from '../types/projectTypes'
+import { GeminiProjectData } from '../types/llmTypes'
+import { IncomingImage } from "../types/graphTypes";
 
 // Define the structured response schema for Gemini
 const projectResponseSchema: ObjectSchema = {
@@ -16,7 +17,18 @@ const projectResponseSchema: ObjectSchema = {
       type: SchemaType.STRING,
       description: 'A concise project overview/scope extracted from the email'
     },
-    solutions: {
+    heroImageIndex: {
+      type: SchemaType.NUMBER,
+      description: 'Zero-based index of the image selected as the hero image'
+    },
+    imageAltText: {
+      type: SchemaType.ARRAY,
+      items: {
+        type: SchemaType.STRING
+      } as StringSchema,
+      description: 'Alt text for each attached image in the same order as provided'
+    },
+    relatedSolution: {
       type: SchemaType.ARRAY,
       items: {
         type: SchemaType.OBJECT,
@@ -28,19 +40,7 @@ const projectResponseSchema: ObjectSchema = {
       } as ObjectSchema,
       description: 'Array of solution references (child solutions) for the project'
     },
-    industries: {
-      type: SchemaType.ARRAY,
-      items: {
-        type: SchemaType.OBJECT,
-        properties: {
-          id: { type: SchemaType.STRING },
-          name: { type: SchemaType.STRING }
-        },
-        required: ['id']
-      } as ObjectSchema,
-      description: 'Array of industry references for the project'
-    },
-    equipmentTypes: {
+    relatedMachineBrand: {
       type: SchemaType.ARRAY,
       items: {
         type: SchemaType.OBJECT,
@@ -52,20 +52,25 @@ const projectResponseSchema: ObjectSchema = {
       } as ObjectSchema,
       description: 'Array of equipment type references for the project'
     },
-    newEquipmentTypes: {
+    newMachineBrand: {
       type: SchemaType.ARRAY,
       items: {
         type: SchemaType.OBJECT,
         properties: {
           name: { type: SchemaType.STRING },
-          description: { type: SchemaType.STRING }
         },
         required: ['name']
       } as ObjectSchema,
       description: 'Array of new equipment types to be created in Sanity'
     }
   },
-  required: ['title', 'summary', 'solutions']
+  required: [
+    'title',
+    'summary',
+    'heroImageIndex',
+    'imageAltText',
+    'relatedSolution'
+  ]
 }
 
 /**
@@ -78,16 +83,15 @@ const projectResponseSchema: ObjectSchema = {
 export async function processEmailWithGemini(
   emailSubject: string,
   emailBody: string,
-  images: { filename: string; contentType: string; buffer: Buffer }[]
+  images: IncomingImage[]
 ): Promise<GeminiProjectData> {
   try {
     // Query existing taxonomy from Sanity
-    const [solutions, industries, equipmentTypes] = await Promise.all([
+    const [solutions, machineBrands] = await Promise.all([
       sanityClient.fetch(
         `*[_type == "solution" && solutionType == "child"] { _id, name }`
       ),
-      sanityClient.fetch(`*[_type == "industry"] { _id, name }`),
-      sanityClient.fetch(`*[_type == "equipmentType"] { _id, name }`)
+      sanityClient.fetch(`*[_type == "machineBrand"] { _id, name }`)
     ])
 
     // Validate that we have at least one child solution
@@ -105,8 +109,7 @@ export async function processEmailWithGemini(
         index
       })),
       existingSolutions: solutions,
-      existingIndustries: industries,
-      existingEquipmentTypes: equipmentTypes
+      existingmachineBrands: machineBrands
     }
 
     // Create the Gemini model with structured output configuration
@@ -126,36 +129,65 @@ Given the following email context:
 Subject: ${emailSubject}
 Body: ${emailBody}
 
-Images included in the email (for reference):
-${images.map((img, i) => `${i + 1}. ${img.filename} (${img.contentType})`).join('\n')}
+Attached images have been provided.
+
+Review the images and determine:
+- which image is most suitable as a project hero image
+- descriptive alt text for each image
+- the machine brand the project is for
+
 
 Existing taxonomy from Sanity:
 Solutions (child): ${solutions.map((s: any) => `- ${s._id}: ${s.name}`).join('\n')}
-Industries: ${industries.map((i: any) => `- ${i._id}: ${i.name}`).join('\n')}
-Equipment Types: ${equipmentTypes.map((e: any) => `- ${e._id}: ${e.name}`).join('\n')}
+Machine Brands: ${machineBrands.map((e: any) => `- ${e._id}: ${e.name}`).join('\n')}
 
 Please review text and images and structure the following information:
 1. A suitable project title
-2. A concise summary of the project scope/overview
-3. References to existing solutions (child solutions) - at least one required, but can be multiple
-4. References to existing industries (if possible)
-5. References to existing equipment types (if possible)
-6. Any new equipment types that should be created in Sanity
+2. A concise summary of the project
+3. identify the single best aligned Solution (child)
+5. identify the Machine Brand this project relates to if possible, otherwise leave blank
+6. Identify if a new Machine Brand needs to be added the Machine Brands
+7. Select the hero image that would perform best as the lead image on the Steelform Engineering website
+8. Generate one alt text entry for every image.
+
+For Hero Image.
+  Return the zero-based image index.
+
+  Prioritise:
+  1. Complete view of the repaired item.
+  2. Finished work over in-progress work.
+  3. Good lighting.
+  4. Minimal workshop clutter.
+  5. Equipment clearly visible.
+
+  Avoid:
+  - close-up weld shots
+  - paperwork
+  - screenshots
+  - logos
+  - signatures
+  - photos with people dominating the frame
+
+For Alt Text
+    Good example:
+    "Completed CAT 390 excavator bucket rebuild ready for service"
+
+    Poor example:
+    "Photo 1"
 
 Return a JSON object with the following structure:
 {
   "title": "string",
   "summary": "string", 
-  "solutions": [{"id": "string"}, ...],
-  "industries": [{"id": "string"}, ...],
-  "equipmentTypes": [{"id": "string"}, ...],
-  "newEquipmentTypes": [{"name": "string", "description": "string"}]
+  "heroImageIndex": "number",
+  "imageAltText": "string[]",
+  "relatedSolution": [{"id": "string"}, ...],
+  "relatedMachineBrand": [{"id": "string"}, ...],
+  "newMachineBrand": [{"brandName": "string"}]
 }
 
 Ensure that:
 - All solution IDs reference existing child solutions
-- All industry IDs reference existing industries  
-- All equipment type IDs reference existing equipment types
 - The title is appropriate for an engineering project
 - The summary is concise but informative
 - At least one solution must be provided
@@ -167,13 +199,24 @@ Ensure that:
 - Ignore sender contact details
 - Ignore quoted email chains
 `
+    const imageParts = images.map(img => ({
+      inlineData: {
+        data: img.buffer.toString('base64'),
+        mimeType: img.contentType
+      }
+    }))
 
-    const result = await model.generateContent(prompt)
+    // call gemini with the prompt and pass the actual images.
+    const result = await model.generateContent([
+      prompt,
+      ...imageParts
+    ])
+
     const response = await result.response
     const json = JSON.parse(response.text())
-    
+
     // Validate that we have at least one solution after parsing
-    if (!json.solutions || json.solutions.length === 0) {
+    if (!json.relatedSolution || json.relatedSolution.length === 0) {
       throw new Error('Gemini did not return any solutions. At least one is required.')
     }
     

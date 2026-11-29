@@ -1,4 +1,6 @@
 import { createClient } from '@sanity/client'
+import { CreateProjectInput } from './types/sanityTypes'
+import { IncomingImage } from './types/graphTypes'
 
 export const sanityClient = createClient({
   projectId: process.env.SANITY_PROJECT_ID!,
@@ -8,24 +10,6 @@ export const sanityClient = createClient({
   useCdn: false,
 })
 
-export interface IncomingImage {
-  filename: string
-  contentType: string
-  buffer: Buffer
-  alt?: string
-}
-
-export interface CreateProjectInput {
-  sourceMessageId: string
-  title: string
-  summary: string
-  publishDate?: string
-  images: IncomingImage[]
-  solutionIds?: string[]
-  industryIds?: string[]
-  equipmentTypeIds?: string[]
-  asDraft?: boolean
-}
 
 function toSlug(input: string): string {
   return (
@@ -72,8 +56,8 @@ async function resolveChildSolutionIds(requestedIds?: string[]): Promise<string[
 }
 
 export async function createProjectInSanity(input: CreateProjectInput) {
-  const cappedImages = input.images.slice(0, 3)
-  if (cappedImages.length === 0) {
+  const images = input.images
+  if (images.length === 0) {
     throw new Error('At least one image is required to populate heroImage.')
   }
 
@@ -88,22 +72,26 @@ export async function createProjectInSanity(input: CreateProjectInput) {
 
   // Upload images in parallel
   const uploadedAssets = await Promise.all(
-    cappedImages.map(async (img, idx) => {
+    images.map(async (img, idx) => {
       const asset = await sanityClient.assets.upload('image', img.buffer, {
         filename: img.filename || `project-image-${idx + 1}.jpg`,
         contentType: img.contentType || 'image/jpeg',
       })
       return {
         assetId: asset._id,
-        alt: img.alt?.trim() || `${input.title} photo ${idx + 1}`,
+        alt: input.imageAltText[idx] || `${input.title} photo ${idx + 1}`,
       }
     })
   )
 
-  // const [heroAsset, ...galleryAssets] = uploadedAssets
-  const heroAsset = uploadedAssets[0]
-  const galleryAssets = uploadedAssets
-  const resolvedSolutionIds = await resolveChildSolutionIds(input.solutionIds)
+  const heroAsset = uploadedAssets[input.heroImageIndex]
+  
+  // remove the heroImage from the image gallery
+  const galleryAssets = uploadedAssets.filter(
+    (_, index) => index !== input.heroImageIndex
+  )
+
+  const resolvedSolutionIds = await resolveChildSolutionIds(input.relatedSolution)
 
   const baseId = `project-${input.sourceMessageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(-32) || Date.now()}`
   const docId = input.asDraft ? `drafts.${baseId}` : baseId
@@ -147,12 +135,7 @@ export async function createProjectInSanity(input: CreateProjectInput) {
       _type: 'reference',
       _ref: id,
     })),
-    industries: (input.industryIds ?? []).map((id, index) => ({
-      _key: makeKey('ind', index),
-      _type: 'reference',
-      _ref: id,
-    })),
-    equipmentTypes: (input.equipmentTypeIds ?? []).map((id, index) => ({
+    machineBrands: (input.relatedMachineBrand ?? []).map((id, index) => ({
       _key: makeKey('eqp', index),
       _type: 'reference',
       _ref: id,
