@@ -5,16 +5,18 @@ export interface IncomingImage {
   alt?: string
 }
 
+export interface GraphNotificationItem {
+  subscriptionId?: string;
+  clientState?: string;
+  changeType?: string;
+  resource?: string;
+  resourceData?: {
+    id?: string;
+  };
+}
+
 export interface GraphNotificationPayload {
-  value?: Array<{
-    subscriptionId?: string
-    clientState?: string
-    changeType?: string
-    resource?: string
-    resourceData?: {
-      id?: string
-    }
-  }>
+  value?: GraphNotificationItem[];
 }
 
 export interface GraphMessage {
@@ -42,4 +44,11 @@ export interface WebhookSubscription {
   resource: string
   expirationDateTime?: string
   clientState?: string
+}
+
+// shape of the object returned by fetchEmailFromGraph()
+export interface FetchedEmailResult {
+  messageId: string;
+  message: GraphMessage;
+  imageAssetIds: string[];
 }

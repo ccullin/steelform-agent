@@ -1,67 +1,43 @@
-Based on my analysis of the spec.md and the current implementation, here's a point-form report of the gaps between design goals and implemented code:
+## BACKLOG
 
-## Code Gap Analysis: Steelform-agent
-
-### Implemented Features:
-- ✅ Webhook receiver for Microsoft Graph notifications (GET/POST handlers)
-- ✅ Microsoft Graph authentication using client credentials
-- ✅ Email message fetching from target mailbox 
-- ✅ Image attachment extraction from emails
-- ✅ Sanity asset upload functionality
-- ✅ Project document creation in Sanity with heroImage and gallery
-- ✅ Basic slug generation and uniqueness checking
-- ✅ Document ID generation with draft support
-
-### Missing Features (Gaps):
-
+### no api error handling
 [ ] handle failed LLM call attepmts, e.g. when LLM is busy.  may not be a problem with paid LLM
 
+#### 1. Graph Subscription Management
+[x] no ability to subscribe and renew the subcription every 24-48 hours
 
-[ ] #### 1. Subscription Management
-- ❌ No scheduled subscription renewal functionality 
-- ❌ No fallback re-registration if subscription expires
-- ❌ No cron job endpoint for subscription management (`src/app/api/cron/renew-subscription/route.ts`)
+#### 2. Gemini Integration
+[x] No structured JSON output using Gemini with responseSchema
+[x] No LLM-based content structuring from email content
+[x] No taxonomy lookup and reference mapping via Gemini
+[ ] No validation of RelatedSolution || newSolution
+[x] not choosing herImage it is using the first image
+[x] not using standard sanity schema
+[x] not generating alt text for all images
+[x] clean email body to remove signatures etc before handing to Gemini
+[x] use gemini vision for image processing
 
-[ ] #### 2. Gemini Integration
-- ❌ No structured JSON output using Gemini with responseSchema
-- ❌ No LLM-based content structuring from email content
-- ❌ No taxonomy lookup and reference mapping via Gemini
-[ ] bug with 1 chold solution required.  checking on Sanity rather than project.
-[ ] not chossing herImage it is using the first image
-[ ] not using standard sanity schema
-[ ] not generating alt text for all images
-[ ] clean email body to remove signatures etc before handing to Gemini
-[ ] use gemini vision for image processing
+[ ] No dynamic creation of new `equipmentType` documents in Sanity when needed
 
-[ ] #### 3. Equipment Type Creation
-- ❌ No dynamic creation of new `equipmentType` documents in Sanity when needed
-- ❌ No logic to detect and create missing equipment types
+#### 4. Content Processing Logic
+[x] Missing logic to select best HeroImage from included images  
+[x] Missing logic to prepare title, image alt text, and project summary
+[x] No comprehensive email content parsing for structured data extraction
 
-[ ] #### 4. Content Processing Logic
-- ❌ Missing logic to select best HeroImage from included images  
-- ❌ Missing logic to prepare title, image alt text, and project summary
-- ❌ No comprehensive email content parsing for structured data extraction
+#### 5. Data Validation & Sanitization
+[ ] No validation of extracted fields before writing to Sanity
+[x] No reference ID validation (solutions, industries, equipmentTypes)
 
-[ ] #### 5. Data Validation & Sanitization
-- ❌ No validation of extracted fields before writing to Sanity
-- ❌ No reference ID validation (solutions, industries, equipmentTypes)
-- ❌ Missing field sanitization logic
+#### 6. Duplicate Handling
+[x] No log of processed emails maintained as Sanity document
+[ ] No slug supplication checking 
 
-[ ] #### 6. Duplicate Handling
-- ❌ No log of processed emails maintained as Sanity document
-- ❌ No sophisticated duplicate detection beyond sourceMessageId check
-
-[ ] #### 7. Error Handling & Retry Logic
-- ❌ No explicit retry behavior for API calls that fail
-- ❌ No handling for missed or duplicated webhooks
-
-[ ] #### 8. Configuration & Flexibility  
-- ❌ Missing configuration options for image selection logic
-- ❌ Limited flexibility in content extraction and structuring
+#### 7. Error Handling & Retry Logic
+[ ] No explicit retry behavior for API calls that fail
+[ ] No handling for missed or duplicated webhooks
 
 ### Architecture Gaps:
-[ ] - ❌ No dedicated Gemini integration module (`src/lib/gemini.ts`)
-[ ] - ❌ No comprehensive slug uniqueness checking with suffix appending 
+[x] - ❌ No dedicated Gemini integration module (`src/lib/gemini.ts`)
 [ ] - ❌ Missing proper error handling for all API calls
 [ ] - ❌ No logging or monitoring of processed emails
 
@@ -70,6 +46,6 @@ Based on my analysis of the spec.md and the current implementation, here's a poi
 - ✅ Core logic in `src/lib/graph-agent.ts` and `src/lib/sanity.ts`
 [ ] - ❌ Missing cron endpoint for subscription renewal
 [ ] - ❌ No dedicated configuration module (`src/lib/config.ts`)
-[ ] - ❌ No schema definition files in website-schema-ref directory (though mentioned in spec)
 
-The implementation covers the basic webhook handling, email fetching, image processing, and document creation but is missing several key features required by the v1 specification including Gemini integration, subscription management, comprehensive content structuring, and dynamic equipment type creation.
+### Agent processing status reporting
+[ ] - Sanity dashbaord for the Agent Processing Record

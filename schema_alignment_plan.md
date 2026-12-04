@@ -11,7 +11,7 @@ The processor file defines a structured response schema for Gemini that maps dir
 
 #### Key Schema Elements:
 - **projectResponseSchema**: Defines the expected JSON structure from Gemini
-- **GeminiProjectData Interface**: TypeScript interface matching the Gemini response
+- **llmOutput Interface**: TypeScript interface matching the Gemini response
 - **Query Structure**: Fetches existing taxonomy data from Sanity (solutions, industries, equipment types)
 - **Validation Logic**: Ensures at least one solution is provided and validates references
 

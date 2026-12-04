@@ -4,12 +4,21 @@
  */
 
 // Interface for the Gemini processor response structure
-export interface GeminiProjectData {
+export interface llmOutput {
   title: string
   summary: string
-  heroImageIndex: number
-  imageAltText: string[]
-  relatedSolution: Array<{ id: string; name?: string }>
-  relatedMachineBrand: Array<{ id: string; name?: string }>
-  newMachineBrand: Array<{ brandName: string }>
+  heroImageId: string
+  imageAlts: GeminiImageAlt[]
+  relatedSolution?: { id: string; name?: string }
+  relatedMachineBrand?: { id: string; name?: string }
+  newSolution?: { title: string }
+  newMachineBrand?: { name: string }
 }
+
+// LLM reference to Sanity image asset
+export interface GeminiImageAlt {
+  assetId: string;
+  alt: string;
+} 
+
+

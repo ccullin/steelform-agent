@@ -1,12 +1,14 @@
 import { genAI, DEFAULT_MODEL } from './config'
-import { sanityClient } from '../createSanityProject'
-import { CreateProjectInput } from '../types/sanityTypes'
-import { SchemaType, ObjectSchema, ArraySchema, StringSchema } from '@google/generative-ai'
-import { GeminiProjectData } from '../types/llmTypes'
-import { IncomingImage } from "../types/graphTypes";
+import { sanityClient } from '@/lib/sanityClient'
+import { SchemaType, ObjectSchema } from '@google/generative-ai'
+import { llmOutput } from '@/lib/types/llmTypes'
+import { SolutionType, MachineBrandType } from '@/lib/types/sanityTypes'
+import * as gType from '@/lib/types/graphTypes'
+import { getImagesByAssetId } from '@/lib/sanity-io'
+
 
 // Define the structured response schema for Gemini
-const projectResponseSchema: ObjectSchema = {
+const geminiResponseSchema: ObjectSchema = {
   type: SchemaType.OBJECT,
   properties: {
     title: {
@@ -17,59 +19,60 @@ const projectResponseSchema: ObjectSchema = {
       type: SchemaType.STRING,
       description: 'A concise project overview/scope extracted from the email'
     },
-    heroImageIndex: {
-      type: SchemaType.NUMBER,
-      description: 'Zero-based index of the image selected as the hero image'
+    heroImageId: {
+      type: SchemaType.STRING,
+      description: 'Exact Sanity assetId of the image selected as the hero image'
     },
-    imageAltText: {
+    imageAlts: {
       type: SchemaType.ARRAY,
+      description: 'Descriptive alt text paired with each provided image assetId',
       items: {
-        type: SchemaType.STRING
-      } as StringSchema,
-      description: 'Alt text for each attached image in the same order as provided'
+        type: SchemaType.OBJECT,
+        properties: {
+          assetId: {
+            type: SchemaType.STRING,
+            description: 'The exact Sanity assetId provided in the label above the image',
+          },
+          alt: {
+            type: SchemaType.STRING,
+            description: 'Descriptive alt text for this specific image',
+          },
+        },
+        required: ['assetId', 'alt'],
+      },
     },
     relatedSolution: {
-      type: SchemaType.ARRAY,
-      items: {
-        type: SchemaType.OBJECT,
-        properties: {
-          id: { type: SchemaType.STRING },
-          name: { type: SchemaType.STRING }
-        },
-        required: ['id']
-      } as ObjectSchema,
-      description: 'Array of solution references (child solutions) for the project'
+      type: SchemaType.OBJECT,
+      properties: {
+        id: { type: SchemaType.STRING },
+        name: { type: SchemaType.STRING }
+      }
     },
     relatedMachineBrand: {
-      type: SchemaType.ARRAY,
-      items: {
-        type: SchemaType.OBJECT,
-        properties: {
-          id: { type: SchemaType.STRING },
-          name: { type: SchemaType.STRING }
-        },
-        required: ['id']
-      } as ObjectSchema,
-      description: 'Array of equipment type references for the project'
+      type: SchemaType.OBJECT,
+      properties: {
+        id: { type: SchemaType.STRING },
+        name: { type: SchemaType.STRING }
+      }
+    },
+    newSolution: {
+      type: SchemaType.OBJECT,
+      properties: {
+        name: { type: SchemaType.STRING }
+      }
     },
     newMachineBrand: {
-      type: SchemaType.ARRAY,
-      items: {
-        type: SchemaType.OBJECT,
-        properties: {
-          name: { type: SchemaType.STRING },
-        },
-        required: ['name']
-      } as ObjectSchema,
-      description: 'Array of new equipment types to be created in Sanity'
-    }
+      type: SchemaType.OBJECT,
+      properties: {
+        name: { type: SchemaType.STRING }
+      }
+    },
   },
   required: [
     'title',
     'summary',
-    'heroImageIndex',
-    'imageAltText',
-    'relatedSolution'
+    'heroImageId',
+    'imageAlts',
   ]
 }
 
@@ -80,81 +83,65 @@ const projectResponseSchema: ObjectSchema = {
  * @param images - Array of image data from the email
  * @returns Promise resolving to structured project data
  */
+
 export async function processEmailWithGemini(
-  emailSubject: string,
-  emailBody: string,
-  images: IncomingImage[]
-): Promise<GeminiProjectData> {
-  try {
-    // Query existing taxonomy from Sanity
-    const [solutions, machineBrands] = await Promise.all([
-      sanityClient.fetch(
-        `*[_type == "solution" && solutionType == "child"] { _id, name }`
-      ),
-      sanityClient.fetch(`*[_type == "machineBrand"] { _id, name }`)
-    ])
+  emailData: gType.FetchedEmailResult): Promise<llmOutput> {
+  
+  // email components
+  const emailSubject = emailData.message.subject || ''
+  const emailBody = emailData.message.body?.content || ''
 
-    // Validate that we have at least one child solution
-    if (!solutions || solutions.length === 0) {
-      throw new Error('No child solutions found in Sanity. At least one is required.')
-    }
+  const images = await getImagesByAssetId(emailData.imageAssetIds)
+  const imageParts = images.flatMap((img) => [
+    { text: `Image assetId: ${img.assetId}` },
+    {
+      inlineData: {
+        data: img.base64,
+        mimeType: img.mimeType,
+      },
+    },
+  ]);
+  
+  // Get existing taxonomy from Sanity
+  const [existingSolutions, existingMachineBrands] = await Promise.all([
+    sanityClient.fetch(
+      `*[_type == "solution" && solutionType == "child"] { _id, title }`
+    ),
+    sanityClient.fetch(`*[_type == "machineBrand"] { _id, name }`)
+  ])
 
-    // Prepare context for Gemini
-    const context = {
-      emailSubject,
-      emailBody,
-      images: images.map((img, index) => ({
-        filename: img.filename,
-        contentType: img.contentType,
-        index
-      })),
-      existingSolutions: solutions,
-      existingmachineBrands: machineBrands
-    }
 
-    // Create the Gemini model with structured output configuration
-    const model = genAI.getGenerativeModel({
-      model: DEFAULT_MODEL,
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: projectResponseSchema
-      }
-    })
 
-    // Construct prompt for Gemini
-    const prompt = `
+
+  // Construct prompt for Gemini
+  const prompt = `
 You are an expert content processor that extracts structured information from email messages about engineering projects.
 
 Given the following email context:
 Subject: ${emailSubject}
 Body: ${emailBody}
+and the attached images (each preceded by a text label formatted as "Image assetId: <id>").
 
-Attached images have been provided.
+and the following existing taxonomy from Sanity:
+ExistingSolutions:
+${existingSolutions.map((s: SolutionType) => `- ${s._id}: ${s.title}`).join('\n')}
 
-Review the images and determine:
-- which image is most suitable as a project hero image
-- descriptive alt text for each image
-- the machine brand the project is for
+ExistingMachineBrands:
+${existingMachineBrands.map((e: MachineBrandType) => `- ${e._id}: ${e.name}`).join('\n')}
 
+Please extract and structure the following information:
+1. A suitable project title.
+2. A concise summary of the project.
+3. Identify whether this project matches one of the ExistingSolutions and store its id and name in relatedSolution. If the project does not match an existing solution, recommend a new solution name in newSolution.
+4. Identify whether this project matches one of the ExistingMachineBrands and store its id and name in relatedMachineBrand. If the project does not match an existing brand, recommend a new brand name in newMachineBrand.
+5. Select which attached image is most suitable as the project hero image and return its exact assetId in heroImageId.
+6. Generate descriptive alt text for every attached image and return each pair as { "assetId": "<exact assetId>", "alt": "<description>" } inside imageAlts.
 
-Existing taxonomy from Sanity:
-Solutions (child): ${solutions.map((s: any) => `- ${s._id}: ${s.name}`).join('\n')}
-Machine Brands: ${machineBrands.map((e: any) => `- ${e._id}: ${e.name}`).join('\n')}
-
-Please review text and images and structure the following information:
-1. A suitable project title
-2. A concise summary of the project
-3. identify the single best aligned Solution (child)
-5. identify the Machine Brand this project relates to if possible, otherwise leave blank
-6. Identify if a new Machine Brand needs to be added the Machine Brands
-7. Select the hero image that would perform best as the lead image on the Steelform Engineering website
-8. Generate one alt text entry for every image.
-
-For Hero Image.
-  Return the zero-based image index.
+For Hero Image (heroImageId):
+  Return the exact "assetId" string from the label immediately preceding your chosen image.
 
   Prioritise:
-  1. Complete view of the repaired item.
+  1. Complete view of the repaired or fabricated item.
   2. Finished work over in-progress work.
   3. Good lighting.
   4. Minimal workshop clutter.
@@ -168,62 +155,80 @@ For Hero Image.
   - signatures
   - photos with people dominating the frame
 
-For Alt Text
-    Good example:
-    "Completed CAT 390 excavator bucket rebuild ready for service"
+For Alt Text (imageAlts):
+  Include an entry for every attached image using its exact "assetId".
+  Good example:
+  "Completed CAT 390 excavator bucket rebuild ready for service"
 
-    Poor example:
-    "Photo 1"
-
-Return a JSON object with the following structure:
-{
-  "title": "string",
-  "summary": "string", 
-  "heroImageIndex": "number",
-  "imageAltText": "string[]",
-  "relatedSolution": [{"id": "string"}, ...],
-  "relatedMachineBrand": [{"id": "string"}, ...],
-  "newMachineBrand": [{"brandName": "string"}]
-}
+  Poor example:
+  "Photo 1"
 
 Ensure that:
-- All solution IDs reference existing child solutions
+- heroImageId and every assetId in imageAlts match one of the exact provided Image assetId labels
+- relatedSolution IDs reference ExistingSolutions
+- relatedMachineBrand IDs reference ExistingMachineBrands
 - The title is appropriate for an engineering project
 - The summary is concise but informative
-- At least one solution must be provided
-- Ignore email signatures
-- Ignore phone numbers
-- Ignore email addresses
-- Ignore confidentiality notices
-- Ignore legal disclaimers
-- Ignore sender contact details
-- Ignore quoted email chains
+- At least one solution (relatedSolution or newSolution) is provided
+- Ignore email signatures, phone numbers, email addresses, confidentiality notices, legal disclaimers, sender contact details, and quoted email chains
 `
-    const imageParts = images.map(img => ({
-      inlineData: {
-        data: img.buffer.toString('base64'),
-        mimeType: img.contentType
+  const MODELS_TO_TRY = [
+    DEFAULT_MODEL,
+    'gemini-3.5-flash',
+    'gemini-3.5-flash-lite',
+  ];
+
+  let result;
+  let lastError: unknown;
+
+  for (const modelName of MODELS_TO_TRY) {
+    try {
+      const model = genAI.getGenerativeModel({
+        model: modelName,
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: geminiResponseSchema,
+        },
+      });
+
+      result = await model.generateContent([prompt, ...imageParts]);
+      console.log(`[gemini] Successfully processed with model: ${modelName}`);
+      break;
+      
+    } catch (err: unknown) {
+      lastError = err;
+      const status = (err as { status?: number })?.status;
+      if (status === 503 || status === 429) {
+        console.warn(
+          `[gemini] Model ${modelName} returned ${status}, falling back to next model...`
+        );
+        continue;
       }
-    }))
-
-    // call gemini with the prompt and pass the actual images.
-    const result = await model.generateContent([
-      prompt,
-      ...imageParts
-    ])
-
-    const response = await result.response
-    const json = JSON.parse(response.text())
-
-    // Validate that we have at least one solution after parsing
-    if (!json.relatedSolution || json.relatedSolution.length === 0) {
-      throw new Error('Gemini did not return any solutions. At least one is required.')
+      throw err;
     }
-    
-    return json as GeminiProjectData
-  } catch (error) {
-    console.error('Gemini processing error:', error)
-    // Re-throw the error so it can be handled by the caller
-    throw new Error(`Failed to process email with Gemini: ${error instanceof Error ? error.message : 'Unknown error'}`)
   }
+
+  if (!result) {
+    throw lastError;
+  }
+
+  // Parse structured JSON response and guard heroImageId
+  const response = await result.response;
+  const json = JSON.parse(response.text()) as llmOutput;
+
+  if (
+    emailData.imageAssetIds.length > 0 &&
+    !emailData.imageAssetIds.includes(json.heroImageId)
+  ) {
+    console.warn(
+      `[gemini] Unrecognized heroImageId "${json.heroImageId}", falling back to first asset.`
+    );
+    json.heroImageId = emailData.imageAssetIds[0];
+  }
+
+  console.log('relatedSolution:', json.relatedSolution);
+  console.log('relatedMachineBrand:', json.relatedMachineBrand);
+  console.log('Full Gemini response:', JSON.stringify(json, null, 2));
+
+  return json;
 }

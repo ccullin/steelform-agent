@@ -1,5 +1,4 @@
-import { GraphNotificationPayload } from '../types/graphTypes'
-import { WebhookSubscription } from '../types/graphTypes'
+import { WebhookSubscription } from '@/lib/types/graphTypes'
 
 
 export async function createWebhookSubscription(): Promise<WebhookSubscription> {
