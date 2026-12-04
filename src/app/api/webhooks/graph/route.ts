@@ -30,6 +30,17 @@ export async function POST(request: Request) {
 
   const body = await request.json()
 
+  // Validate the clientState to ensure the request is from Microsoft Graph
+  const expectedSecret = process.env.GRAPH_WEBHOOK_SECRET;
+  if (expectedSecret && Array.isArray(body?.value)) {
+    const isValid = body.value.every(
+      (item: { clientState?: string }) => item.clientState === expectedSecret
+    );
+    if (!isValid) {
+      return NextResponse.json({ error: 'Invalid clientState' }, { status: 401 });
+    }
+  }
+
   // Starts the durable workflow in the background and returns immediately
   await start(processWorkflow, [body]);
 
