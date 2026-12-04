@@ -1,7 +1,7 @@
 {
   "crons": [
     {
-      "path": "/api/cron/renew-subscription",
+      "path": "/app/api/cron/renew-subscription",
       "schedule": "0 2 * * *" 
     }
   ]
