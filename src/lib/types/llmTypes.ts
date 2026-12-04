@@ -9,10 +9,10 @@ export interface llmOutput {
   summary: string
   heroImageId: string
   imageAlts: GeminiImageAlt[]
-  relatedSolution?: { id: string; name?: string }
-  relatedMachineBrand?: { id: string; name?: string }
-  newSolution?: { title: string }
-  newMachineBrand?: { name: string }
+  relatedSolution: { id: string; name?: string } | null
+  relatedMachineBrand: { id: string; name?: string } | null
+  newSolution: { title: string } | null
+  newMachineBrand: { name: string } | null
 }
 
 // LLM reference to Sanity image asset

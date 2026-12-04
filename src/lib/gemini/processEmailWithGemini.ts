@@ -5,6 +5,7 @@ import { llmOutput } from '@/lib/types/llmTypes'
 import { SolutionType, MachineBrandType } from '@/lib/types/sanityTypes'
 import * as gType from '@/lib/types/graphTypes'
 import { getImagesByAssetId } from '@/lib/sanity-io'
+import * as record from '@/lib/processing-record'
 
 
 // Define the structured response schema for Gemini
@@ -43,29 +44,41 @@ const geminiResponseSchema: ObjectSchema = {
     },
     relatedSolution: {
       type: SchemaType.OBJECT,
+      nullable: true,
+      description: 'Matching solution from ExistingSolutions, or null if none match',
       properties: {
         id: { type: SchemaType.STRING },
-        name: { type: SchemaType.STRING }
-      }
+        name: { type: SchemaType.STRING },
+      },
+      required: ['id', 'name'],
     },
     relatedMachineBrand: {
       type: SchemaType.OBJECT,
+      nullable: true,
+      description: 'Matching brand from ExistingMachineBrands, or null if none match',
       properties: {
         id: { type: SchemaType.STRING },
-        name: { type: SchemaType.STRING }
-      }
+        name: { type: SchemaType.STRING },
+      },
+      required: ['id', 'name'],
     },
     newSolution: {
       type: SchemaType.OBJECT,
+      nullable: true,
+      description: 'Suggested new solution name if relatedSolution is null, otherwise null',
       properties: {
-        name: { type: SchemaType.STRING }
-      }
+        name: { type: SchemaType.STRING },
+      },
+      required: ['name'],
     },
     newMachineBrand: {
       type: SchemaType.OBJECT,
+      nullable: true,
+      description: 'Suggested new machine brand name if a brand is mentioned and relatedMachineBrand is null, otherwise null',
       properties: {
-        name: { type: SchemaType.STRING }
-      }
+        name: { type: SchemaType.STRING },
+      },
+      required: ['name'],
     },
   },
   required: [
@@ -73,7 +86,11 @@ const geminiResponseSchema: ObjectSchema = {
     'summary',
     'heroImageId',
     'imageAlts',
-  ]
+    'relatedSolution',
+    'relatedMachineBrand',
+    'newSolution',
+    'newMachineBrand',
+  ],
 }
 
 /**
@@ -107,9 +124,11 @@ export async function processEmailWithGemini(
     sanityClient.fetch(
       `*[_type == "solution" && solutionType == "child"] { _id, title }`
     ),
-    sanityClient.fetch(`*[_type == "machineBrand"] { _id, name }`)
+    sanityClient.fetch(`*[_type == "machineBrand"] { _id, brandName }`)
   ])
 
+  console.log('Existing Solutions:', existingSolutions)
+  console.log('Existing Machine Brands:', existingMachineBrands)  
 
 
 
@@ -127,13 +146,13 @@ ExistingSolutions:
 ${existingSolutions.map((s: SolutionType) => `- ${s._id}: ${s.title}`).join('\n')}
 
 ExistingMachineBrands:
-${existingMachineBrands.map((e: MachineBrandType) => `- ${e._id}: ${e.name}`).join('\n')}
+${existingMachineBrands.map((e: MachineBrandType) => `- ${e._id}: ${e.brandName}`).join('\n')}
 
 Please extract and structure the following information:
 1. A suitable project title.
 2. A concise summary of the project.
-3. Identify whether this project matches one of the ExistingSolutions and store its id and name in relatedSolution. If the project does not match an existing solution, recommend a new solution name in newSolution.
-4. Identify whether this project matches one of the ExistingMachineBrands and store its id and name in relatedMachineBrand. If the project does not match an existing brand, recommend a new brand name in newMachineBrand.
+3. Identify whether this project matches one of the ExistingSolutions and store its id and name in relatedSolution. If the project does not match an existing solution, you must provide a new solution name in newSolution.
+4. Identify whether this project matches one of the ExistingMachineBrands and store its id and name in relatedMachineBrand. If the project does not match an existing brand and the input contains a brand name or acronym, you must provide a new brand name in newMachineBrand.
 5. Select which attached image is most suitable as the project hero image and return its exact assetId in heroImageId.
 6. Generate descriptive alt text for every attached image and return each pair as { "assetId": "<exact assetId>", "alt": "<description>" } inside imageAlts.
 
@@ -165,8 +184,8 @@ For Alt Text (imageAlts):
 
 Ensure that:
 - heroImageId and every assetId in imageAlts match one of the exact provided Image assetId labels
-- relatedSolution IDs reference ExistingSolutions
-- relatedMachineBrand IDs reference ExistingMachineBrands
+- If the email mentions a machine brand (e.g. Caterpillar, Komatsu, Hitachi) and it does NOT appear in ExistingMachineBrands, you MUST populate newMachineBrand with { "name": "<Brand Name>" }. Do not omit both relatedMachineBrand and newMachineBrand when a brand is mentioned.
+- Similarly, if no ExistingSolutions entry matches, you MUST populate newSolution with { "name": "<Solution Name>" }.
 - The title is appropriate for an engineering project
 - The summary is concise but informative
 - At least one solution (relatedSolution or newSolution) is provided
@@ -228,7 +247,15 @@ Ensure that:
 
   console.log('relatedSolution:', json.relatedSolution);
   console.log('relatedMachineBrand:', json.relatedMachineBrand);
+  console.log('newMachineBrand:', json.newMachineBrand);
+  console.log('newSolution:', json.newSolution);
   console.log('Full Gemini response:', JSON.stringify(json, null, 2));
+
+  await record.updateProcessingRecord({
+    sourceMessageId: emailData.messageId,
+    processingStage: 'llmComplete',
+    llmResponse: json
+  })
 
   return json;
 }

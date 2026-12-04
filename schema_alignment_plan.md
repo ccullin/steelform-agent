@@ -29,7 +29,7 @@ The processor defines a structured schema that expects:
 The sanity integration file shows how documents are created in Sanity:
 
 #### Key Elements:
-- **CreateProjectInput Interface**: Defines the input structure for creating projects
+- **SaveProjectInput Interface**: Defines the input structure for creating projects
 - **Document Creation Logic**: Creates project documents with proper references to solutions, industries, and equipment types
 - **Image Handling**: Processes hero images and gallery images using `imageWithAlt` schema type
 - **Reference Resolution**: Resolves child solution IDs from Sanity
@@ -47,7 +47,7 @@ Based on the code analysis:
 ### ✅ Already Aligned
 - The TypeScript interfaces in `processor.ts` correctly map to the expected Sanity document structure
 - GROQ queries in processor.ts fetch existing taxonomy data that matches the schema expectations
-- The `CreateProjectInput` interface aligns with how projects are created in `sanity.ts`
+- The `SaveProjectInput` interface aligns with how projects are created in `sanity.ts`
 - Image handling uses proper `imageWithAlt` schema type
 
 ### ⚠️ Areas for Improvement

@@ -1,7 +1,6 @@
-import { IncomingImage } from "./graphTypes"
 import { llmOutput, GeminiImageAlt } from "./llmTypes"
 
-export interface CreateProjectInput {
+export interface SaveProjectInput {
   sourceMessageId: string
   title: string
   summary: string
@@ -11,7 +10,16 @@ export interface CreateProjectInput {
   imageAlts: GeminiImageAlt[]
   relatedSolution: string[]
   relatedMachineBrand?: string[]
-  asDraft?: boolean
+  asDraft: boolean
+}
+
+export interface SaveProjectResult {
+  documentId: string;
+  title: string;
+  asDraft: boolean;
+  needsAdminReview: boolean;
+  newSolutionName?: string;
+  newMachineBrandName?: string;
 }
 
 // minimal solution type for linting.  Full defition in steelform-website
@@ -23,7 +31,7 @@ export interface SolutionType {
 // minimal machine brand for linting.  Full defition in steelform-website
 export interface MachineBrandType {
   _id: string
-  name: string
+  brandName: string
 }
 
 // Processing Record interaction types
@@ -32,12 +40,8 @@ export type ProcessingStageType =
   | 'emailRetrieved'
   | 'llmComplete'
   | 'projectCreated'
+  | 'adminNotifyComplete'
 
-// export type ProcessingStatusType =
-//   | 'pending'
-//   | 'running'
-//   | 'completed'
-//   | 'failed'
 
 export interface CreateProcessingRecordInput{
   sourceMessageId: string
@@ -46,8 +50,8 @@ export interface CreateProcessingRecordInput{
 export interface UpdateProcessingRecordInput{
   sourceMessageId: string
   processingStage: ProcessingStageType
-  llmReponse?: llmOutput
-  // processingStatus: ProcessingStatusType
+  llmResponse?: llmOutput
+  adminNotifyRequired?: boolean
 }
 
 export interface MarkProcessingFailedInput{

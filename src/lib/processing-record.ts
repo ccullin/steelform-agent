@@ -81,7 +81,7 @@ export async function updateProcessingRecord(
       .patch(record._id)
       .set({
         processingStage: input.processingStage,
-        rawLlmResponse: input.llmReponse
+        llmResponse: JSON.stringify(input.llmResponse, null, 2)
       })
       .commit()
     return result

@@ -1,4 +1,4 @@
-import { CreateProjectInput } from './types/sanityTypes'
+import { SaveProjectInput } from './types/sanityTypes'
 import { sanityClient } from './sanityClient'
 
 // helper function to get Project by messageID (i.e. email ID)
@@ -223,7 +223,8 @@ async function resolveChildSolutionIds(requestedIds?: string[]): Promise<string[
   return [firstChildId]
 }
 
-export async function createProjectInSanity(input: CreateProjectInput) {
+export async function createProjectInSanity(input: SaveProjectInput){
+  
   const assetIds = input.imageAssetIds
   if (assetIds.length === 0) {
     throw new Error('At least one image is required to populate heroImage.')
@@ -303,5 +304,7 @@ export async function createProjectInSanity(input: CreateProjectInput) {
   };
 
   const created = await sanityClient.createOrReplace(doc);
-  return { documentId: created._id, skippedDuplicate: false };
+  return {
+    documentId: created._id, skippedDuplicate: false
+  };
 }
