@@ -40,27 +40,28 @@ export async function processWorkflow(payload: gType.GraphNotificationPayload) {
   const notifications = payload.value ?? [];
 
   for (const notification of notifications) {
-    
-    // Step 1 - fetch email and image attachments
-    const emailData = await stepFetchEmail(notification)
+    // Step 1 - fetch email (should return null if already processed in Sanity)
+    const emailData = await stepFetchEmail(notification);
     if (!emailData) {
-      return; // Handle missing email safely
+      continue; // Skip to next notification instead of aborting the whole batch
     }
-    
+
     // Step 2 - analyze email content with Gemini
-    const llmContent = await stepAnalyzeWithLlm(emailData)
+    const llmContent = await stepAnalyzeWithLlm(emailData);
 
-    // Step 3 - put together Project document and save to Sanity
-    const saveResult = await stepSaveSanity(emailData, llmContent)
+    // Step 3 - save Project document to Sanity (ideally using deterministic _id)
+    const saveResult = await stepSaveSanity(emailData, llmContent);
 
-    // step 4 - Notify Admin if LLM suggested a new solution or machine brand
-    await stepNotifyAdmin({
-      needsAdminReview: saveResult.needsAdminReview,
-      documentId: saveResult.documentId,
-      title: saveResult.title,
-      sourceMessageId: emailData.messageId,
-      newSolutionName: saveResult.newSolutionName,
-      newMachineBrandName: saveResult.newMachineBrandName,
-    });
+    // Step 4 - Notify Admin only when review is actually needed
+    if (saveResult.needsAdminReview) {
+      await stepNotifyAdmin({
+        needsAdminReview: saveResult.needsAdminReview,
+        documentId: saveResult.documentId,
+        title: saveResult.title,
+        sourceMessageId: emailData.messageId,
+        newSolutionName: saveResult.newSolutionName,
+        newMachineBrandName: saveResult.newMachineBrandName,
+      });
+    }
   }
 }

@@ -2,14 +2,13 @@
 import { NextResponse } from 'next/server';
 import { ensureActiveWebhookSubscription } from '@/lib/webhook/webhook-manager';
 
-export const maxDuration = 60;
+export const maxDuration = 30;
 
 export async function GET(request: Request) {
+  const cronSecret = process.env.CRON_SECRET;
   const authHeader = request.headers.get('authorization');
-  if (
-    process.env.CRON_SECRET &&
-    authHeader !== `Bearer ${process.env.CRON_SECRET}`
-  ) {
+
+  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
